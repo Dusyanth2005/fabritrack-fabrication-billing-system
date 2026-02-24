@@ -1,0 +1,8 @@
+{
+  "name": "FabriTrack - Fabrication Billing System",
+  "description": "A comprehensive workshop management system for fabrication businesses featuring measurement-based billing, inventory tracking, invoice generation, and AI-powered insights.",
+  "requestFramePermissions": [
+    "microphone",
+    "camera"
+  ]
+}
