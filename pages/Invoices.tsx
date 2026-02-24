@@ -4,7 +4,7 @@ import { Plus, Search, FileText, Download, Printer, Eye, X, Calculator, ShieldCh
 import { dbService } from '../services/db';
 import { Invoice, Customer, JobItem, Material, PaymentStatus } from '../types';
 import { jsPDF } from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 
 const DRAFT_KEY = 'fabritrack_invoice_draft';
 
@@ -16,7 +16,7 @@ const Invoices = () => {
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  
+
   // Auto-save states
   const [lastSaved, setLastSaved] = useState<string | null>(null);
   const [showDraftBanner, setShowDraftBanner] = useState(false);
@@ -71,14 +71,14 @@ const Invoices = () => {
     const draft = localStorage.getItem(DRAFT_KEY);
     if (draft) {
       const { selectedCustomerId, items, editingInvoiceId } = JSON.parse(draft);
-      
+
       if (editingInvoiceId) {
         const inv = invoices.find(i => i.id === editingInvoiceId);
         if (inv) setEditingInvoice(inv);
       } else {
         setEditingInvoice(null);
       }
-      
+
       setSelectedCustomerId(selectedCustomerId);
       setItems(items);
       setShowModal(true);
@@ -193,84 +193,91 @@ const Invoices = () => {
   const filteredInvoices = useMemo(() => {
     if (!searchQuery.trim()) return invoices;
     const q = searchQuery.toLowerCase();
-    return invoices.filter(inv => 
-      inv.invoiceNumber.toLowerCase().includes(q) || 
-      inv.customerName.toLowerCase().includes(q) || 
+    return invoices.filter(inv =>
+      inv.invoiceNumber.toLowerCase().includes(q) ||
+      inv.customerName.toLowerCase().includes(q) ||
       inv.status.toLowerCase().includes(q)
     );
   }, [invoices, searchQuery]);
 
   const downloadInvoicePDF = (invoice: Invoice) => {
-    const doc = new jsPDF();
-    const customer = customers.find(c => c.id === invoice.customerId);
-    const primaryColor = [79, 70, 229]; 
-    const secondaryColor = [107, 114, 128]; 
+    try {
+      const doc = new jsPDF();
+      const customer = customers.find(c => c.id === invoice.customerId);
+      const primaryColor = [79, 70, 229];
 
-    doc.setFillColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-    doc.rect(0, 0, 210, 40, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(28);
-    doc.setFont('helvetica', 'bold');
-    doc.text('FABRITRACK', 20, 25);
-    doc.setFontSize(10);
-    doc.text('INDUSTRIAL FABRICATION & WORKSHOP SOLUTIONS', 20, 32);
+      // Header
+      doc.setFillColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+      doc.rect(0, 0, 210, 40, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(28);
+      doc.setFont('helvetica', 'bold');
+      doc.text('FABRITRACK', 20, 25);
+      doc.setFontSize(10);
+      doc.text('INDUSTRIAL FABRICATION & WORKSHOP SOLUTIONS', 20, 32);
 
-    doc.setFontSize(22);
-    doc.text('INVOICE', 145, 25);
-    doc.setFontSize(10);
-    doc.text(`# ${invoice.invoiceNumber}`, 145, 32);
+      doc.setFontSize(22);
+      doc.text('INVOICE', 145, 25);
+      doc.setFontSize(10);
+      doc.text(`# ${invoice.invoiceNumber}`, 145, 32);
 
-    doc.setTextColor(0, 0, 0);
-    doc.setFontSize(12);
-    doc.setFont('helvetica', 'bold');
-    doc.text('FROM:', 20, 55);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10);
-    doc.text('FabriTrack HQ Workshop', 20, 62);
-    doc.text('123 Industrial Estate, Sector 5', 20, 67);
-    doc.text('GSTIN: 27AAACE1234F1Z1', 20, 72);
+      // Info Section
+      doc.setTextColor(0, 0, 0);
+      doc.setFontSize(12);
+      doc.setFont('helvetica', 'bold');
+      doc.text('FROM:', 20, 55);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.text('FabriTrack HQ Workshop', 20, 62);
+      doc.text('123 Industrial Estate, Sector 5', 20, 67);
+      doc.text('GSTIN: 27AAACE1234F1Z1', 20, 72);
 
-    doc.setFont('helvetica', 'bold');
-    doc.text('BILL TO:', 120, 55);
-    doc.setFont('helvetica', 'normal');
-    doc.text(invoice.customerName, 120, 62);
-    if (customer) {
-      doc.text(customer.address, 120, 67, { maxWidth: 70 });
-      doc.text(`Phone: ${customer.phone}`, 120, 80);
+      doc.setFont('helvetica', 'bold');
+      doc.text('BILL TO:', 120, 55);
+      doc.setFont('helvetica', 'normal');
+      doc.text(invoice.customerName, 120, 62);
+      if (customer) {
+        doc.text(customer.address, 120, 67, { maxWidth: 70 });
+        doc.text(`Phone: ${customer.phone}`, 120, 80);
+      }
+
+      const tableData = invoice.items.map((item, index) => [
+        index + 1,
+        item.name,
+        `${item.height || 0} x ${item.width || 0} ft`,
+        `INR ${item.ratePerUnit || 0}`,
+        `INR ${item.labourCost || 0}`,
+        `INR ${(item.totalCost || 0).toFixed(2)}`
+      ]);
+
+      autoTable(doc, {
+        startY: 95,
+        head: [['#', 'Job Description', 'Measurement', 'Rate', 'Labour', 'Total']],
+        body: tableData,
+        theme: 'grid',
+        headStyles: { fillColor: primaryColor as [number, number, number], textColor: [255, 255, 255], fontStyle: 'bold' },
+        styles: { fontSize: 9 },
+        margin: { left: 20, right: 20 }
+      });
+
+      const finalY = (doc as any).lastAutoTable.finalY + 15;
+      doc.setFontSize(10);
+      doc.text('Subtotal:', 135, finalY);
+      doc.text(`INR ${invoice.subTotal.toFixed(2)}`, 190, finalY, { align: 'right' });
+      doc.text(`GST (18%):`, 135, finalY + 7);
+      doc.text(`INR ${(invoice.subTotal * 0.18).toFixed(2)}`, 190, finalY + 7, { align: 'right' });
+
+      doc.setFontSize(14);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+      doc.text('Grand Total:', 135, finalY + 18);
+      doc.text(`INR ${invoice.totalAmount.toFixed(2)}`, 190, finalY + 18, { align: 'right' });
+
+      doc.save(`${invoice.invoiceNumber}.pdf`);
+    } catch (error) {
+      console.error('PDF Generation Error:', error);
+      alert('Failed to generate PDF. Please check the items and try again.');
     }
-
-    const tableData = invoice.items.map((item, index) => [
-      index + 1,
-      item.name,
-      `${item.height} x ${item.width} ft`,
-      `INR ${item.ratePerUnit}`,
-      `INR ${item.labourCost}`,
-      `INR ${item.totalCost.toFixed(2)}`
-    ]);
-
-    (doc as any).autoTable({
-      startY: 95,
-      head: [['#', 'Job Description', 'Measurement', 'Rate', 'Labour', 'Total']],
-      body: tableData,
-      theme: 'grid',
-      headStyles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' },
-      styles: { fontSize: 9 },
-      margin: { left: 20, right: 20 }
-    });
-
-    const finalY = (doc as any).lastAutoTable.finalY + 15;
-    doc.setFontSize(10);
-    doc.text('Subtotal:', 135, finalY);
-    doc.text(`INR ${invoice.subTotal.toFixed(2)}`, 190, finalY, { align: 'right' });
-    doc.text(`GST (18%):`, 135, finalY + 7);
-    doc.text(`INR ${(invoice.subTotal * 0.18).toFixed(2)}`, 190, finalY + 7, { align: 'right' });
-    doc.setFontSize(14);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-    doc.text('Grand Total:', 135, finalY + 18);
-    doc.text(`INR ${invoice.totalAmount.toFixed(2)}`, 190, finalY + 18, { align: 'right' });
-
-    doc.save(`${invoice.invoiceNumber}.pdf`);
   };
 
   return (
@@ -288,13 +295,13 @@ const Invoices = () => {
             </div>
           </div>
           <div className="flex gap-3">
-            <button 
+            <button
               onClick={discardDraft}
               className="px-4 py-2 text-sm font-bold text-white/80 hover:text-white hover:bg-white/10 rounded-xl transition-all"
             >
               Discard
             </button>
-            <button 
+            <button
               onClick={restoreDraft}
               className="bg-white text-indigo-600 px-6 py-2 rounded-xl font-bold text-sm shadow-lg hover:bg-indigo-50 transition-all active:scale-95"
             >
@@ -309,7 +316,7 @@ const Invoices = () => {
           <h1 className="text-3xl font-extrabold text-gray-900">Invoices</h1>
           <p className="text-gray-500">Manage billing and fabrication quotes.</p>
         </div>
-        <button 
+        <button
           onClick={handleOpenCreate}
           className="bg-indigo-600 text-white px-6 py-3 rounded-2xl font-bold flex items-center gap-2 hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-600/20"
         >
@@ -322,9 +329,9 @@ const Invoices = () => {
         <div className="p-6 border-b border-gray-100 bg-gray-50/50 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="relative max-w-md w-full">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-            <input 
-              type="text" 
-              placeholder="Search by Invoice #, Customer, or Status..." 
+            <input
+              type="text"
+              placeholder="Search by Invoice #, Customer, or Status..."
               className="w-full pl-12 pr-4 py-3 rounded-xl border border-gray-200 focus:ring-2 focus:ring-indigo-500 outline-none bg-white"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -365,11 +372,10 @@ const Invoices = () => {
                     )}
                   </td>
                   <td className="px-6 py-5">
-                    <span className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                      inv.status === PaymentStatus.PAID ? 'bg-green-100 text-green-700' :
-                      inv.status === PaymentStatus.PARTIAL ? 'bg-amber-100 text-amber-700' :
-                      'bg-red-100 text-red-700'
-                    }`}>
+                    <span className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${inv.status === PaymentStatus.PAID ? 'bg-green-100 text-green-700' :
+                        inv.status === PaymentStatus.PARTIAL ? 'bg-amber-100 text-amber-700' :
+                          'bg-red-100 text-red-700'
+                      }`}>
                       {inv.status}
                     </span>
                   </td>
@@ -378,14 +384,14 @@ const Invoices = () => {
                   </td>
                   <td className="px-6 py-5 text-right">
                     <div className="flex items-center justify-end gap-2">
-                      <button 
+                      <button
                         onClick={() => handleOpenEdit(inv)}
                         className="p-2.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-all border border-transparent hover:border-indigo-50"
                         title="Edit Invoice"
                       >
                         <Edit2 className="w-4 h-4" />
                       </button>
-                      <button 
+                      <button
                         onClick={() => downloadInvoicePDF(inv)}
                         className="p-2.5 text-indigo-600 hover:bg-indigo-50 rounded-xl transition-all border border-indigo-50 flex items-center gap-2"
                         title="Download PDF"
@@ -425,10 +431,10 @@ const Invoices = () => {
                   </p>
                 </div>
                 {lastSaved && (
-                   <div className="flex items-center gap-2 px-3 py-1.5 bg-green-50 text-green-600 rounded-full border border-green-100">
-                      <Save className="w-3.5 h-3.5 animate-pulse" />
-                      <span className="text-[10px] font-bold uppercase tracking-widest">Draft Saved at {lastSaved}</span>
-                   </div>
+                  <div className="flex items-center gap-2 px-3 py-1.5 bg-green-50 text-green-600 rounded-full border border-green-100">
+                    <Save className="w-3.5 h-3.5 animate-pulse" />
+                    <span className="text-[10px] font-bold uppercase tracking-widest">Draft Saved at {lastSaved}</span>
+                  </div>
                 )}
               </div>
               <button onClick={() => setShowModal(false)} className="bg-white p-2 rounded-xl text-gray-400 hover:text-gray-600 shadow-sm border border-gray-200">
@@ -439,10 +445,10 @@ const Invoices = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                 <div>
                   <label className="block text-sm font-bold text-gray-700 mb-3 uppercase tracking-wider">Select Customer</label>
-                  <select 
-                    value={selectedCustomerId} 
+                  <select
+                    value={selectedCustomerId}
                     onChange={(e) => setSelectedCustomerId(e.target.value)}
-                    className="w-full px-5 py-3.5 rounded-2xl border border-gray-200 bg-white focus:ring-2 focus:ring-indigo-500 outline-none transition-all shadow-sm" 
+                    className="w-full px-5 py-3.5 rounded-2xl border border-gray-200 bg-white focus:ring-2 focus:ring-indigo-500 outline-none transition-all shadow-sm"
                     required
                   >
                     <option value="">Choose a customer...</option>
@@ -450,21 +456,21 @@ const Invoices = () => {
                   </select>
                 </div>
                 <div className="bg-indigo-50 p-6 rounded-[24px] border border-indigo-100 flex items-center justify-between">
-                   <div className="flex items-center gap-3">
-                      <div className="p-2 bg-indigo-600 rounded-lg">
-                        <ShieldCheck className="w-5 h-5 text-white" />
-                      </div>
-                      <div>
-                        <p className="text-xs text-indigo-600 font-bold uppercase tracking-widest">Billing Info</p>
-                        <p className="text-sm font-bold text-gray-900">GST Compliance Active</p>
-                      </div>
-                   </div>
-                   <div className="text-right">
-                      <p className="text-[10px] text-gray-400 font-bold uppercase">Date</p>
-                      <p className="font-bold text-gray-900">
-                        {editingInvoice ? new Date(editingInvoice.date).toLocaleDateString() : new Date().toLocaleDateString()}
-                      </p>
-                   </div>
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 bg-indigo-600 rounded-lg">
+                      <ShieldCheck className="w-5 h-5 text-white" />
+                    </div>
+                    <div>
+                      <p className="text-xs text-indigo-600 font-bold uppercase tracking-widest">Billing Info</p>
+                      <p className="text-sm font-bold text-gray-900">GST Compliance Active</p>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[10px] text-gray-400 font-bold uppercase">Date</p>
+                    <p className="font-bold text-gray-900">
+                      {editingInvoice ? new Date(editingInvoice.date).toLocaleDateString() : new Date().toLocaleDateString()}
+                    </p>
+                  </div>
                 </div>
               </div>
 
@@ -482,8 +488,8 @@ const Invoices = () => {
                 <div className="space-y-6">
                   {items.map((item) => (
                     <div key={item.id} className="p-8 bg-white border border-gray-100 rounded-3xl relative shadow-sm hover:shadow-md transition-shadow group">
-                      <button 
-                        onClick={() => removeItem(item.id)} 
+                      <button
+                        onClick={() => removeItem(item.id)}
                         className="absolute -top-3 -right-3 p-2 bg-red-50 text-red-500 rounded-xl opacity-0 group-hover:opacity-100 transition-all shadow-sm border border-red-100 hover:bg-red-500 hover:text-white"
                         type="button"
                       >
@@ -492,8 +498,8 @@ const Invoices = () => {
                       <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
                         <div className="md:col-span-5">
                           <label className="block text-xs font-bold text-gray-400 uppercase mb-2 tracking-widest">Job Name / Specification</label>
-                          <input 
-                            placeholder="e.g. Iron Gate, Staircase Railing" 
+                          <input
+                            placeholder="e.g. Iron Gate, Staircase Railing"
                             className="w-full px-5 py-3 rounded-xl border border-gray-200 focus:ring-2 focus:ring-indigo-500 outline-none"
                             value={item.name}
                             onChange={(e) => updateItem(item.id, 'name', e.target.value)}
@@ -502,8 +508,8 @@ const Invoices = () => {
                         </div>
                         <div className="md:col-span-2">
                           <label className="block text-xs font-bold text-gray-400 uppercase mb-2 tracking-widest text-center">Height (ft)</label>
-                          <input 
-                            type="number" step="0.01" 
+                          <input
+                            type="number" step="0.01"
                             className="w-full px-5 py-3 rounded-xl border border-gray-200 focus:ring-2 focus:ring-indigo-500 outline-none text-center"
                             value={item.height || ''}
                             onChange={(e) => updateItem(item.id, 'height', Number(e.target.value))}
@@ -511,8 +517,8 @@ const Invoices = () => {
                         </div>
                         <div className="md:col-span-2">
                           <label className="block text-xs font-bold text-gray-400 uppercase mb-2 tracking-widest text-center">Width (ft)</label>
-                          <input 
-                            type="number" step="0.01" 
+                          <input
+                            type="number" step="0.01"
                             className="w-full px-5 py-3 rounded-xl border border-gray-200 focus:ring-2 focus:ring-indigo-500 outline-none text-center"
                             value={item.width || ''}
                             onChange={(e) => updateItem(item.id, 'width', Number(e.target.value))}
@@ -520,8 +526,8 @@ const Invoices = () => {
                         </div>
                         <div className="md:col-span-3">
                           <label className="block text-xs font-bold text-gray-400 uppercase mb-2 tracking-widest">Rate (₹/sqft)</label>
-                          <input 
-                            type="number" 
+                          <input
+                            type="number"
                             className="w-full px-5 py-3 rounded-xl border border-gray-200 focus:ring-2 focus:ring-indigo-500 outline-none"
                             value={item.ratePerUnit || ''}
                             onChange={(e) => updateItem(item.id, 'ratePerUnit', Number(e.target.value))}
@@ -529,12 +535,12 @@ const Invoices = () => {
                           />
                         </div>
                       </div>
-                      
+
                       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 mt-6 pt-6 border-t border-gray-50">
                         <div className="md:col-span-4">
                           <label className="block text-xs font-bold text-gray-400 uppercase mb-2 tracking-widest">Labour Cost</label>
-                          <input 
-                            type="number" 
+                          <input
+                            type="number"
                             className="w-full px-5 py-3 rounded-xl border border-gray-200 focus:ring-2 focus:ring-indigo-500 outline-none"
                             value={item.labourCost || ''}
                             onChange={(e) => updateItem(item.id, 'labourCost', Number(e.target.value))}
@@ -576,7 +582,7 @@ const Invoices = () => {
               </div>
 
               <div className="flex gap-4 pt-4">
-                <button type="button" onClick={() => { if(confirm('Discard this draft and close?')) { discardDraft(); setShowModal(false); } }} className="flex-1 py-4 bg-gray-50 text-gray-600 rounded-2xl font-bold hover:bg-gray-100 transition-all border border-gray-200">Discard & Cancel</button>
+                <button type="button" onClick={() => { if (confirm('Discard this draft and close?')) { discardDraft(); setShowModal(false); } }} className="flex-1 py-4 bg-gray-50 text-gray-600 rounded-2xl font-bold hover:bg-gray-100 transition-all border border-gray-200">Discard & Cancel</button>
                 <button type="submit" className="flex-1 py-4 bg-indigo-600 text-white rounded-2xl font-bold shadow-2xl shadow-indigo-600/30 hover:bg-indigo-700 transition-all">
                   {editingInvoice ? 'Update Invoice' : 'Generate & Save Invoice'}
                 </button>
